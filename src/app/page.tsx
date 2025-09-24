@@ -1,103 +1,153 @@
-import Image from "next/image";
+"use client";
+import { useState } from "react";
+import axios from "axios";
+
+interface WeatherData {
+  address: string;
+  resolvedAddress: string;
+  currentConditions: {
+    temp: number;
+    conditions: string;
+    humidity: number;
+    windspeed: number;
+    pressure: number;
+    visibility: number;
+  };
+  description: string;
+}
 
 export default function Home() {
-  return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              src/app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+  const [city, setCity] = useState<string>("");
+  const [weather, setWeather] = useState<WeatherData | null>(null);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [error, setError] = useState<string>("");
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
+  const getWeather = async () => {
+    if (!city.trim()) {
+      setError("Please enter a city name");
+      return;
+    }
+
+    setLoading(true);
+    setError("");
+    
+    try {
+      // Try the original city name first
+      let res = await axios.get<WeatherData>(
+        `https://weather.visualcrossing.com/VisualCrossingWebServices/rest/services/timeline/${encodeURIComponent(city)}?unitGroup=metric&key=CE3YKGS3VL7WE93CFQ4B5FJA6&contentType=json`
+      );
+      
+      console.log('API Response:', res.data); // Debug log
+      
+      // Check if the response has the expected structure
+      if (res.data && res.data.currentConditions) {
+        setWeather(res.data);
+      } else {
+        throw new Error('Invalid API response structure');
+      }
+    } catch (err: any) {
+      console.error('Error fetching weather:', err);
+      
+      // If the error is about address being too short, try with common suffixes
+      if (err.response?.data?.includes('Address is too short to be uniquely identified')) {
+        try {
+          const suggestions = [
+            `${city}, Philippines`,
+            `${city} City`,
+            `${city}, USA`,
+            `${city}, Canada`,
+            `${city}, UK`,
+            `${city}, Australia`
+          ];
+          
+          // Try each suggestion until one works
+          for (const suggestion of suggestions) {
+            try {
+              const res = await axios.get<WeatherData>(
+                `https://weather.visualcrossing.com/VisualCrossingWebServices/rest/services/timeline/${encodeURIComponent(suggestion)}?unitGroup=metric&key=CE3YKGS3VL7WE93CFQ4B5FJA6&contentType=json`
+              );
+              
+              if (res.data && res.data.currentConditions) {
+                setWeather(res.data);
+                setError(""); // Clear any previous error
+                return; // Success, exit the function
+              }
+            } catch (suggestionErr) {
+              // Continue to next suggestion
+              continue;
+            }
+          }
+          
+          // If none of the suggestions worked
+          setError(`"${city}" is too ambiguous. Please try: "${city}, Philippines" or "${city} City" or be more specific with the location.`);
+        } catch (retryErr) {
+          setError(`"${city}" is too ambiguous. Please try: "${city}, Philippines" or "${city} City" or be more specific with the location.`);
+        }
+      } else if (err.response?.status === 400) {
+        setError("Invalid city name. Please check the spelling and try again.");
+      } else if (err.response?.status === 401) {
+        setError("API key error. Please check your API configuration.");
+      } else if (err.response?.status === 429) {
+        setError("Too many requests. Please wait a moment and try again.");
+      } else {
+        setError(`Failed to fetch weather data: ${err.message}`);
+      }
+      setWeather(null);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <main className="flex flex-col items-center justify-center min-h-screen p-6">
+      <h1 className="text-3xl font-bold mb-4">Weather App</h1>
+      <input
+        type="text"
+        placeholder="Enter city (e.g., Cebu City, Philippines or London, UK)"
+        value={city}
+        onChange={(e) => setCity(e.target.value)}
+        className="border p-2 rounded mb-2 w-80 text-center"
+      />
+      <button
+        onClick={getWeather}
+        disabled={loading}
+        className="bg-blue-500 text-white px-4 py-2 rounded disabled:bg-gray-400 disabled:cursor-not-allowed"
+      >
+        {loading ? "Loading..." : "Get Weather"}
+      </button>
+
+      {error && (
+        <div className="mt-4 p-3 bg-red-100 border border-red-400 text-red-700 rounded">
+          {error}
         </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
-    </div>
+      )}
+
+      {weather && weather.currentConditions && (
+        <div className="mt-4 text-center p-6 bg-blue-50 rounded-lg shadow-lg max-w-md">
+          <h2 className="text-2xl font-bold text-gray-800 mb-2">{weather.resolvedAddress || weather.address}</h2>
+          <p className="text-4xl font-bold text-blue-600 mb-2">🌡 {Math.round(weather.currentConditions.temp)} °C</p>
+          <p className="text-xl text-gray-700 mb-3">☁ {weather.currentConditions.conditions}</p>
+          <p className="text-sm text-gray-600 mb-2">{weather.description}</p>
+          <div className="grid grid-cols-2 gap-4 mt-4 text-sm">
+            <div className="bg-white p-2 rounded">
+              <p className="text-gray-600">💧 Humidity</p>
+              <p className="font-semibold">{Math.round(weather.currentConditions.humidity)}%</p>
+            </div>
+            <div className="bg-white p-2 rounded">
+              <p className="text-gray-600">💨 Wind</p>
+              <p className="font-semibold">{Math.round(weather.currentConditions.windspeed)} km/h</p>
+            </div>
+            <div className="bg-white p-2 rounded">
+              <p className="text-gray-600">📊 Pressure</p>
+              <p className="font-semibold">{Math.round(weather.currentConditions.pressure)} hPa</p>
+            </div>
+            <div className="bg-white p-2 rounded">
+              <p className="text-gray-600">👁 Visibility</p>
+              <p className="font-semibold">{Math.round(weather.currentConditions.visibility)} km</p>
+            </div>
+          </div>
+        </div>
+      )}
+    </main>
   );
 }
